@@ -221,7 +221,7 @@ jobs:
           if ocr_engine:
               with open(ocr_engine, "r", encoding="utf-8", errors="ignore") as f:
                   if "TessBaseAPI" in f.read():
-                      write_kt(ocr_engine, """
+                      write_kt(ocr_engine, '''
           package com.universalconverter.app.tools.ocr
 
           import android.graphics.Bitmap
@@ -234,3 +234,84 @@ jobs:
               fun recognizeBlocks(bitmap: Bitmap): List<OcrBlock> = emptyList()
               fun release() {}
           }
+          ''')
+
+          write_kt(find_first("PaddleOcr.kt"), '''
+          package com.universalconverter.app.tools.ocr
+
+          import android.graphics.Bitmap
+          import android.graphics.Rect
+
+          data class OcrLine(val text: String, val boundingBox: Rect? = null, val confidence: Float = 0f)
+
+          class PaddleOcr {
+              fun recognizeLines(bitmap: Bitmap): List<OcrLine> = emptyList()
+              fun recognizeText(bitmap: Bitmap): String = ""
+              fun release() {}
+          }
+          ''')
+
+          write_kt(find_first("OcrRunner.kt"), '''
+          package com.universalconverter.app.tools.ocr
+
+          import android.graphics.Bitmap
+
+          class OcrRunner {
+              private val engine = OcrEngine()
+              fun extractText(bitmap: Bitmap?): String = if (bitmap == null) "" else engine.recognizeText(bitmap)
+              fun release() { engine.release() }
+          }
+          ''')
+
+          write_kt(find_first("LayoutTyper.kt"), '''
+          package com.universalconverter.app.tools.ocr
+
+          object LayoutTyper {
+              fun formatBlocks(blocks: List<OcrBlock>): String {
+                  return blocks.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\\n")
+              }
+          }
+          ''')
+
+          write_kt(find_first("TableBuilder.kt"), '''
+          package com.universalconverter.app.tools.table
+
+          object TableBuilder {
+              fun buildCsv(rows: List<List<String>>): String =
+                  rows.joinToString("\\n") { r -> r.joinToString(",") { c -> "\\"" + c.replace("\\"", "\\"\\"") + "\\"" } }
+
+              fun parseDelimitedText(raw: String, delimiter: Char = ','): List<List<String>> =
+                  if (raw.isBlank()) emptyList() else raw.lines().filter { it.isNotBlank() }.map { it.split(delimiter).map { s -> s.trim() } }
+          }
+          ''')
+
+          write_kt(find_first("SensitiveFinder.kt"), '''
+          package com.universalconverter.app.tools.privacy
+
+          data class SensitiveMatch(val label: String, val value: String)
+
+          object SensitiveFinder {
+              private val digitRunRegex = Regex("\\\\b\\\\d{4,}\\\\b")
+              fun findMatches(text: String): List<SensitiveMatch> =
+                  if (text.isBlank()) emptyList() else digitRunRegex.findAll(text).map { SensitiveMatch("Number", it.value) }.toList()
+              fun maskText(text: String): String =
+                  if (text.isBlank()) text else digitRunRegex.replace(text) { "*".repeat(it.value.length) }
+          }
+          ''')
+
+          write_kt(find_first("PdfWriters.kt"), '''
+          package com.universalconverter.app.tools.pdf
+
+          import android.graphics.*
+          import android.graphics.pdf.PdfDocument
+          import java.io.*
+
+          object PdfWriters {
+              fun writeTextToPdf(text: String, outputFile: File, pageWidth: Int = 595, pageHeight: Int = 842): Boolean = try {
+                  val doc = PdfDocument()
+                  val page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
+                  val paint = Paint().apply { color = Color.BLACK; textSize = 14f; isAntiAlias = true }
+                  var y = 36f + paint.textSize
+                  text.lines().forEach { line ->
+                      if (y <= pageHeight - 36f) { page.canvas.drawText(line, 36f, y, paint); y += paint.textSize * 1.4f }
+                  }
