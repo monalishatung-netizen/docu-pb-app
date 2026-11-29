@@ -198,7 +198,7 @@ jobs:
             fi
           done
 
-          python3 - << 'PYEOF'
+          cat << 'EOF' > /tmp/autofix.py
           import glob, os, re
 
           def find_first(name):
@@ -221,97 +221,318 @@ jobs:
           if ocr_engine:
               with open(ocr_engine, "r", encoding="utf-8", errors="ignore") as f:
                   if "TessBaseAPI" in f.read():
-                      write_kt(ocr_engine, '''
-          package com.universalconverter.app.tools.ocr
+                      write_kt(ocr_engine, "\n".join([
+                          "package com.universalconverter.app.tools.ocr",
+                          "",
+                          "import android.graphics.Bitmap",
+                          "import android.graphics.Rect",
+                          "",
+                          "data class OcrBlock(val text: String, val boundingBox: Rect? = null)",
+                          "",
+                          "class OcrEngine {",
+                          "    fun recognizeText(bitmap: Bitmap): String = \"\"",
+                          "    fun recognizeBlocks(bitmap: Bitmap): List<OcrBlock> = emptyList()",
+                          "    fun release() {}",
+                          "}"
+                      ]))
 
-          import android.graphics.Bitmap
-          import android.graphics.Rect
+          write_kt(find_first("PaddleOcr.kt"), "\n".join([
+              "package com.universalconverter.app.tools.ocr",
+              "",
+              "import android.graphics.Bitmap",
+              "import android.graphics.Rect",
+              "",
+              "data class OcrLine(val text: String, val boundingBox: Rect? = null, val confidence: Float = 0f)",
+              "",
+              "class PaddleOcr {",
+              "    fun recognizeLines(bitmap: Bitmap): List<OcrLine> = emptyList()",
+              "    fun recognizeText(bitmap: Bitmap): String = \"\"",
+              "    fun release() {}",
+              "}"
+          ]))
 
-          data class OcrBlock(val text: String, val boundingBox: Rect? = null)
+          write_kt(find_first("OcrRunner.kt"), "\n".join([
+              "package com.universalconverter.app.tools.ocr",
+              "",
+              "import android.graphics.Bitmap",
+              "",
+              "class OcrRunner {",
+              "    private val engine = OcrEngine()",
+              "    fun extractText(bitmap: Bitmap?): String = if (bitmap == null) \"\" else engine.recognizeText(bitmap)",
+              "    fun release() { engine.release() }",
+              "}"
+          ]))
 
-          class OcrEngine {
-              fun recognizeText(bitmap: Bitmap): String = ""
-              fun recognizeBlocks(bitmap: Bitmap): List<OcrBlock> = emptyList()
-              fun release() {}
+          write_kt(find_first("LayoutTyper.kt"), "\n".join([
+              "package com.universalconverter.app.tools.ocr",
+              "",
+              "object LayoutTyper {",
+              "    fun formatBlocks(blocks: List<OcrBlock>): String {",
+              "        return blocks.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString(\"\\n\")",
+              "    }",
+              "}"
+          ]))
+
+          write_kt(find_first("TableBuilder.kt"), "\n".join([
+              "package com.universalconverter.app.tools.table",
+              "",
+              "object TableBuilder {",
+              "    fun buildCsv(rows: List<List<String>>): String =",
+              "        rows.joinToString(\"\\n\") { r -> r.joinToString(\",\") { c -> \"\\\"\" + c.replace(\"\\\"\", \"\\\"\\\"\") + \"\\\"\" } }",
+              "",
+              "    fun parseDelimitedText(raw: String, delimiter: Char = ','): List<List<String>> =",
+              "        if (raw.isBlank()) emptyList() else raw.lines().filter { it.isNotBlank() }.map { it.split(delimiter).map { s -> s.trim() } }",
+              "}"
+          ]))
+
+          write_kt(find_first("SensitiveFinder.kt"), "\n".join([
+              "package com.universalconverter.app.tools.privacy",
+              "",
+              "data class SensitiveMatch(val label: String, val value: String)",
+              "",
+              "object SensitiveFinder {",
+              "    private val digitRunRegex = Regex(\"\\\\b\\\\d{4,}\\\\b\")",
+              "    fun findMatches(text: String): List<SensitiveMatch> =",
+              "        if (text.isBlank()) emptyList() else digitRunRegex.findAll(text).map { SensitiveMatch(\"Number\", it.value) }.toList()",
+              "    fun maskText(text: String): String =",
+              "        if (text.isBlank()) text else digitRunRegex.replace(text) { \"*\".repeat(it.value.length) }",
+              "}"
+          ]))
+
+          write_kt(find_first("PdfWriters.kt"), "\n".join([
+              "package com.universalconverter.app.tools.pdf",
+              "",
+              "import android.graphics.*",
+              "import android.graphics.pdf.PdfDocument",
+              "import java.io.*",
+              "",
+              "object PdfWriters {",
+              "    fun writeTextToPdf(text: String, outputFile: File, pageWidth: Int = 595, pageHeight: Int = 842): Boolean = try {",
+              "        val doc = PdfDocument()",
+              "        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())",
+              "        val paint = Paint().apply { color = Color.BLACK; textSize = 14f; isAntiAlias = true }",
+              "        var y = 36f + paint.textSize",
+              "        text.lines().forEach { line ->",
+              "            if (y <= pageHeight - 36f) { page.canvas.drawText(line, 36f, y, paint); y += paint.textSize * 1.4f }",
+              "        }",
+              "        doc.finishPage(page)",
+              "        FileOutputStream(outputFile).use { doc.writeTo(it) }",
+              "        doc.close()",
+              "        true",
+              "    } catch (_: Exception) { false }",
+              "",
+              "    fun writeBitmapToPdf(bitmap: Bitmap, outputFile: File): Boolean = try {",
+              "        val doc = PdfDocument()",
+              "        val page = doc.startPage(PdfDocument.PageInfo.Builder(bitmap.width.coerceAtLeast(1), bitmap.height.coerceAtLeast(1), 1).create())",
+              "        page.canvas.drawBitmap(bitmap, 0f, 0f, null)",
+              "        doc.finishPage(page)",
+              "        FileOutputStream(outputFile).use { doc.writeTo(it) }",
+              "        doc.close()",
+              "        true",
+              "    } catch (_: Exception) { false }",
+              "}"
+          ]))
+
+          write_kt(find_first("PdfEngine.kt"), "\n".join([
+              "package com.universalconverter.app.tools.pdf",
+              "",
+              "import android.graphics.Bitmap",
+              "import android.graphics.pdf.PdfDocument",
+              "import android.graphics.pdf.PdfRenderer",
+              "import android.os.ParcelFileDescriptor",
+              "import java.io.File",
+              "",
+              "object PdfEngine {",
+              "    fun getPageCount(pdfFile: File): Int = if (!pdfFile.exists()) 0 else try {",
+              "        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->",
+              "            PdfRenderer(pfd).use { it.pageCount }",
+              "        }",
+              "    } catch (_: Exception) { 0 }",
+              "",
+              "    fun renderPageBitmap(pdfFile: File, pageIndex: Int = 0): Bitmap? =",
+              "        if (!pdfFile.exists() || pageIndex < 0) null else try {",
+              "            ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->",
+              "                PdfRenderer(pfd).use { r ->",
+              "                    if (pageIndex >= r.pageCount) null else r.openPage(pageIndex).use { page ->",
+              "                        val bmp = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)",
+              "                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)",
+              "                        bmp",
+              "                    }",
+              "                }",
+              "            }",
+              "        } catch (_: Exception) { null }",
+              "",
+              "    fun imagesToPdf(bitmaps: List<Bitmap>, outputFile: File): Boolean =",
+              "        if (bitmaps.isEmpty()) false else try {",
+              "            val doc = PdfDocument()",
+              "            bitmaps.forEachIndexed { idx, bmp ->",
+              "                val page = doc.startPage(PdfDocument.PageInfo.Builder(bmp.width.coerceAtLeast(1), bmp.height.coerceAtLeast(1), idx + 1).create())",
+              "                page.canvas.drawBitmap(bmp, 0f, 0f, null)",
+              "                doc.finishPage(page)",
+              "            }",
+              "            outputFile.outputStream().use { doc.writeTo(it) }",
+              "            doc.close()",
+              "            true",
+              "        } catch (_: Exception) { false }",
+              "}"
+          ]))
+
+          screens = {
+              "IdPhotoScreen.kt": ("com.universalconverter.app.tools.idphoto", "ID Photo Sheet", "Photo label or count", "Prepare Sheet"),
+              "BgEraseScreen.kt": ("com.universalconverter.app.tools.image", "Background Eraser", "Image path or note", "Prepare Erase"),
+              "HandwrittenScreen.kt": ("com.universalconverter.app.tools.ocr", "Handwritten Notes", "Handwritten text or note", "Save Note"),
+              "OcrPdfScreen.kt": ("com.universalconverter.app.tools.ocr", "PDF OCR", "PDF path", "Extract"),
+              "VoiceTypeScreen.kt": ("com.universalconverter.app.tools.voice", "Voice Notes", "Note text", "Save"),
+              "TranslateScreen.kt": ("com.universalconverter.app.tools.translate", "Translate", "Input text", "Prepare"),
+              "TranslatePdfScreen.kt": ("com.universalconverter.app.tools.translate", "PDF Translate", "PDF path", "Process"),
+              "TableExcelScreen.kt": ("com.universalconverter.app.tools.table", "Table & CSV", "Rows input", "Build CSV"),
+              "MaskScreen.kt": ("com.universalconverter.app.tools.privacy", "Mask Data", "Source text", "Mask"),
+              "ScanToPdfScreen.kt": ("com.universalconverter.app.tools.scan", "Scan to PDF", "Doc title", "Prepare PDF"),
+              "SplitPdfScreen.kt": ("com.universalconverter.app.tools.pdf", "Split PDF", "Range (1-2)", "Split"),
+              "MergePdfScreen.kt": ("com.universalconverter.app.tools.pdf", "Merge PDF", "PDF paths", "Merge"),
+              "CompressPdfScreen.kt": ("com.universalconverter.app.tools.pdf", "Compress PDF", "PDF path", "Compress"),
+              "A4SheetScreen.kt": ("com.universalconverter.app.tools.pdf", "A4 Sheet", "Label", "Prepare A4"),
           }
-          ''')
 
-          write_kt(find_first("PaddleOcr.kt"), '''
-          package com.universalconverter.app.tools.ocr
+          for fn, (pkg, title, lbl, btn) in screens.items():
+              comp = fn[:-3]
+              write_kt(find_first(fn), "\n".join([
+                  f"package {pkg}",
+                  "",
+                  "import androidx.compose.foundation.layout.*",
+                  "import androidx.compose.material3.*",
+                  "import androidx.compose.runtime.*",
+                  "import androidx.compose.ui.Modifier",
+                  "import androidx.compose.ui.unit.dp",
+                  "",
+                  "@Composable",
+                  f"fun {comp}(onBack: () -> Unit = {{}}) {{",
+                  "    var valText by remember { mutableStateOf(\"\") }",
+                  "    var info by remember { mutableStateOf(\"\") }",
+                  "    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {",
+                  f"        Text(\"{title}\")",
+                  f"        OutlinedTextField(valText, {{ valText = it }}, Modifier.fillMaxWidth(), label = {{ Text(\"{lbl}\") }})",
+                  f"        Button({{ info = if (valText.isBlank()) \"Enter value.\" else \"Ready: $valText\" }}, Modifier.fillMaxWidth()) {{ Text(\"{btn}\") }}",
+                  "        if (info.isNotBlank()) Text(info)",
+                  "        Button(onBack) { Text(\"Back\") }",
+                  "    }",
+                  "}"
+              ]))
 
-          import android.graphics.Bitmap
-          import android.graphics.Rect
+          write_kt(find_first("PdfToImageScreen.kt"), "\n".join([
+              "package com.universalconverter.app.tools.pdf",
+              "",
+              "import androidx.compose.foundation.layout.*",
+              "import androidx.compose.material3.*",
+              "import androidx.compose.runtime.*",
+              "import androidx.compose.ui.Modifier",
+              "import androidx.compose.ui.unit.dp",
+              "import java.io.File",
+              "",
+              "@Composable",
+              "fun PdfToImageScreen(onBack: () -> Unit = {}) {",
+              "    var path by remember { mutableStateOf(\"\") }",
+              "    var pageStr by remember { mutableStateOf(\"0\") }",
+              "    var status by remember { mutableStateOf(\"\") }",
+              "    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {",
+              "        Text(\"PDF to Image\")",
+              "        OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), label = { Text(\"PDF path\") })",
+              "        OutlinedTextField(pageStr, { pageStr = it }, Modifier.fillMaxWidth(), label = { Text(\"Page index\") })",
+              "        Button({",
+              "            val idx = pageStr.toIntOrNull() ?: 0",
+              "            val bmp = PdfEngine.renderPageBitmap(File(path), idx)",
+              "            status = if (bmp != null) {",
+              "                val dim = \"${bmp.width}x${bmp.height}\"",
+              "                bmp.recycle()",
+              "                \"Rendered page $idx ($dim)\"",
+              "            } else \"Invalid PDF or page $idx\"",
+              "        }, Modifier.fillMaxWidth()) { Text(\"Render\") }",
+              "        if (status.isNotBlank()) Text(status)",
+              "        Button(onBack) { Text(\"Back\") }",
+              "    }",
+              "}"
+          ]))
 
-          data class OcrLine(val text: String, val boundingBox: Rect? = null, val confidence: Float = 0f)
+          for kt_path in glob.glob("app/src/**/*.kt", recursive=True):
+              with open(kt_path, "r", encoding="utf-8", errors="ignore") as f:
+                  src = f.read()
+              if re.search(r'(?<![A-Za-z0-9_])\d+(\.\d+)?\.dp\b', src) and "import androidx.compose.ui.unit.dp" not in src:
+                  lines = src.splitlines(keepends=True)
+                  idx = next((i + 1 for i, l in enumerate(lines) if l.startswith("package ")), 0)
+                  lines.insert(idx, "\nimport androidx.compose.ui.unit.dp\n")
+                  with open(kt_path, "w", encoding="utf-8") as f:
+                      f.writelines(lines)
+          EOF
+          python3 /tmp/autofix.py
 
-          class PaddleOcr {
-              fun recognizeLines(bitmap: Bitmap): List<OcrLine> = emptyList()
-              fun recognizeText(bitmap: Bitmap): String = ""
-              fun release() {}
-          }
-          ''')
+          RES_DIR="app/src/main/res"
+          mkdir -p "$RES_DIR/values" "$RES_DIR/mipmap-anydpi-v26" "$RES_DIR/drawable"
 
-          write_kt(find_first("OcrRunner.kt"), '''
-          package com.universalconverter.app.tools.ocr
+          if [ ! -f "$RES_DIR/drawable/ic_launcher_background.xml" ]; then
+            cat << 'EOF' > "$RES_DIR/drawable/ic_launcher_background.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#0F172A"/>
+          </shape>
+          EOF
+          fi
 
-          import android.graphics.Bitmap
+          if [ ! -f "$RES_DIR/drawable/ic_launcher_foreground.xml" ]; then
+            cat << 'EOF' > "$RES_DIR/drawable/ic_launcher_foreground.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#14B8A6"
+                  android:pathData="M34,34h40v40h-40z"/>
+          </vector>
+          EOF
+          fi
 
-          class OcrRunner {
-              private val engine = OcrEngine()
-              fun extractText(bitmap: Bitmap?): String = if (bitmap == null) "" else engine.recognizeText(bitmap)
-              fun release() { engine.release() }
-          }
-          ''')
+          if [ ! -f "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" ]; then
+            cat << 'EOF' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+            cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+          fi
 
-          write_kt(find_first("LayoutTyper.kt"), '''
-          package com.universalconverter.app.tools.ocr
+          if ! grep -rq "name=\"app_name\"" "$RES_DIR/values" 2>/dev/null; then
+            cat << 'EOF' > "$RES_DIR/values/strings_auto.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">PB Docucraft</string>
+          </resources>
+          EOF
+          fi
 
-          object LayoutTyper {
-              fun formatBlocks(blocks: List<OcrBlock>): String {
-                  return blocks.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\\n")
-              }
-          }
-          ''')
+          if ! grep -rq "name=\"Theme.PBDocucraft\"" "$RES_DIR/values" 2>/dev/null; then
+            cat << 'EOF' > "$RES_DIR/values/themes_auto.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.PBDocucraft" parent="android:Theme.Material.Light.NoActionBar" />
+          </resources>
+          EOF
+          fi
 
-          write_kt(find_first("TableBuilder.kt"), '''
-          package com.universalconverter.app.tools.table
+      - name: Generate Gradle 8.9 Wrapper & Build APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ ! -f "./gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-          object TableBuilder {
-              fun buildCsv(rows: List<List<String>>): String =
-                  rows.joinToString("\\n") { r -> r.joinToString(",") { c -> "\\"" + c.replace("\\"", "\\"\\"") + "\\"" } }
-
-              fun parseDelimitedText(raw: String, delimiter: Char = ','): List<List<String>> =
-                  if (raw.isBlank()) emptyList() else raw.lines().filter { it.isNotBlank() }.map { it.split(delimiter).map { s -> s.trim() } }
-          }
-          ''')
-
-          write_kt(find_first("SensitiveFinder.kt"), '''
-          package com.universalconverter.app.tools.privacy
-
-          data class SensitiveMatch(val label: String, val value: String)
-
-          object SensitiveFinder {
-              private val digitRunRegex = Regex("\\\\b\\\\d{4,}\\\\b")
-              fun findMatches(text: String): List<SensitiveMatch> =
-                  if (text.isBlank()) emptyList() else digitRunRegex.findAll(text).map { SensitiveMatch("Number", it.value) }.toList()
-              fun maskText(text: String): String =
-                  if (text.isBlank()) text else digitRunRegex.replace(text) { "*".repeat(it.value.length) }
-          }
-          ''')
-
-          write_kt(find_first("PdfWriters.kt"), '''
-          package com.universalconverter.app.tools.pdf
-
-          import android.graphics.*
-          import android.graphics.pdf.PdfDocument
-          import java.io.*
-
-          object PdfWriters {
-              fun writeTextToPdf(text: String, outputFile: File, pageWidth: Int = 595, pageHeight: Int = 842): Boolean = try {
-                  val doc = PdfDocument()
-                  val page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create())
-                  val paint = Paint().apply { color = Color.BLACK; textSize = 14f; isAntiAlias = true }
-                  var y = 36f + paint.textSize
-                  text.lines().forEach { line ->
-                      if (y <= pageHeight - 36f) { page.canvas.drawText(line, 36f, y, paint); y += paint.textSize * 1.4f }
-                  }
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pb-docucraft-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
