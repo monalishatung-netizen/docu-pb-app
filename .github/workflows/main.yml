@@ -32,12 +32,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Android SDK
+      # 3. Setup Android SDK (without forcing extra package flags)
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          api-level: 34
-          build-tools: '34.0.0'
 
       # 4. Setup Gradle
       - name: Setup Gradle
