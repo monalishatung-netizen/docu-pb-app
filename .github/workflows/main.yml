@@ -20,6 +20,10 @@ jobs:
     name: Build PB Docucraft APK
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       # 1. Download project source
       - name: Checkout Repository
@@ -32,9 +36,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # 3. Setup Android SDK (without forcing extra package flags)
+      # 3. Configure Android SDK directly (avoids setup-android 'tools' package bug)
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          mkdir -p "$ANDROID_HOME/licenses"
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       # 4. Setup Gradle
       - name: Setup Gradle
